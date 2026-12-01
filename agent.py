@@ -123,21 +123,34 @@ def run_agent(task: str, client, model: str) -> str:
         {"role": "user", "content": task},
     ]
     total_tokens = 0
+    usage_steps = 0
 
     for step in range(1, MAX_STEPS + 1):
         # ① 调模型：把完整对话历史 + 工具说明书一起发过去
         resp = client.chat.completions.create(
             model=model, messages=messages, tools=TOOL_SCHEMAS)
         msg = resp.choices[0].message
-        if resp.usage:
-            total_tokens += resp.usage.total_tokens
+        usage = resp.usage
+        input_summary = f"[第{step}轮] 用量 | 输入 {len(messages)} 条消息"
+        if usage is None:
+            print(f"{input_summary} | 输入和输出 token 用量未返回")
+        else:
+            total_tokens += usage.total_tokens
+            usage_steps += 1
+            print(
+                f"{input_summary} / {usage.prompt_tokens} tokens"
+                f" | 输出 {usage.completion_tokens} tokens"
+            )
 
         # ② 模型的回复必须原样追加进历史（包括它的 tool_calls），否则下一轮它会"失忆"
         messages.append(msg.model_dump(exclude_none=True))
 
         # ③ 没有工具调用 = 模型认为任务完成，退出循环
         if not msg.tool_calls:
-            print(f"\n[完成] 共 {step} 轮，消耗 {total_tokens} tokens")
+            usage_summary = f"消耗 {total_tokens} tokens"
+            if usage_steps < step:
+                usage_summary = f"已统计 {total_tokens} tokens（{usage_steps}/{step} 轮返回用量）"
+            print(f"\n[完成] 共 {step} 轮，{usage_summary}")
             return msg.content or ""
 
         # ④ 逐个执行工具，结果用 tool_call_id 对应回去
