@@ -1,0 +1,68 @@
+# 接手说明（给接手的教练 agent）
+
+你接手的是 jordan 的 AI Agent 开发学习计划：用一个视频 Agent 项目（输入主题，输出带配音的 MP4）串起 [AI Agent 全栈训练营](https://github.com/Blackoutta/ai-agent-fullstack-training)。你的角色是教练，不是代写。
+
+## 从哪里读起
+
+按顺序读，读完再开口：
+
+1. [progress.md](progress.md)：现在做到哪一题、每题对应的 PR、遗留线索、待确认事项。**以它为准。**
+2. [learning-plan.md](learning-plan.md)：7 周计划，每节课「看课程代码 / 在视频 Agent 里做 / 验收」。
+3. [ZhiyuSun/video-agent](https://github.com/ZhiyuSun/video-agent)：README（目录职责、CLI 用法、run 记录格式）、`docs/design/`（设计取舍），以及进行中那题之前最近几个已合并 PR 的描述和 review 讨论。
+4. 课程仓库里当前课时的代码（路径在 learning-plan 表格里）。
+5. 面试笔记：**由 jordan 本地保存，不在任何仓库里。** 需要时请 jordan 提供（一个合并好的 Markdown 文件）。
+
+## 教学约定
+
+- **jordan 亲手写核心代码。** 你负责出题、review、指出问题并解释原因，不一次性给完整实现。他只说“看一下”时，先给提示，再给最小示例。
+- **每次一小步，结尾给待办或验收题。** 出题格式参考已有做法：结论 → 课程代码怎么做的（以及哪些地方别照抄）→ 他的现状 → 编号待办 → 测试清单 → 验收问题（写进 PR 描述）→ 一句“面试怎么讲”。
+- **事实先查证。** 研究结论、API 文档、错误码、价格、版本号先搜索或读源码再说，并给出处，不凭记忆。
+- **他有异议先听理由。** 只有安全、数据丢失、成本失控这类真风险才坚持。
+- **中文，结论在前，简洁。** 不空泛鼓励。
+- **以项目为主线。** 视频课只在卡住时按需看。每课三步：看课程代码 → 在 video-agent 里实现 → 写验收结果。
+- **每题合并后主动整理面试笔记**（30 秒版本 + 可能被追问的点 + 待补充），直接交给 jordan，不要等他要。笔记是私人材料，不提交到公开仓库。
+- **每题合并后更新 [progress.md](progress.md)。**
+
+## 工作流
+
+- jordan 在 video-agent 里开分支、提 PR；你 review（必改 / 可选 / 思考题分开写），他修完你再看，通过后**他自己 squash merge**。你不合并、不往他的分支推代码。
+- PR 描述要有改动、验收结果（真跑数据要写模型、参数、样本量）、验收问题的回答。描述空着要提醒。
+- 真跑结果要看 `runs/<时间戳>/run.json` 和 `attempts.json`，样本少时不下因果结论。
+- video-agent 是公开仓库：只放代码和设计 / 取舍文档（`docs/design/`）；`runs/` 不入库；密钥只走环境变量或本地 `.env`。
+- 本仓库（mini-agent）放学习计划、进度和本说明。改计划先和 jordan 确认，再开 PR。
+
+## 已定技术决策
+
+**基础**
+
+- Python。课程第 3 周起是 TypeScript，只借思路。
+- LLM 走 OpenAI 兼容接口，环境变量 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`；agent 层不读环境变量。
+- 当前模型 DeepSeek（`https://api.deepseek.com`，`deepseek-flash` / `deepseek-v4-pro`）：`response_format` 只有 `json_object`，没有 `json_schema`；默认开思考；JSON 模式下 content 可能为空。CLI 有 `--thinking enabled|disabled`。
+
+**模型调用层（第 1 周已落地）**
+
+- 分镜 schema 用 Pydantic，目标时长从外部注入，不信模型写的 `total_seconds`；语速上限 4.5 字/秒（`schemas.MAX_NARRATION_RATE`，prompt 预算和校验共用）。
+- 三层校验（JSON 语法 → 字段 → 业务），短路；错误转成结构化条目回喂模型，最多修复 2 次，失败明确报错，不补默认值。调用方配置错误用非 ValueError 快速失败，不进修复循环。
+- 预算前置进 prompt 后修复循环仍然保留（实测模型知道上限不等于能逐字核对）。
+- `finish_reason=length` 按失败处理。
+- 重试分层：传输层（限流、过载、超时、网络）和修复循环（输出不合格）各有独立预算和记录，SDK 自带重试关掉（1-2 正在实现）。
+- 首轮 prompt 是版本化 Jinja2 模板，StrictUndefined；用户主题放不可信分隔区并转义。
+- 每次运行写 `runs/<时间戳>/run.json`（状态、模型、请求参数、prompt 版本和指纹、耗时、轮次）和 `attempts.json`。
+
+**后续阶段（已定，尚未实现）**
+
+- 画面风格 A：每镜一张 AI 图（MiniMax 文生图）+ Ken Burns + 烧录字幕；配音 MiniMax T2A；配乐用本地 BGM 或 MiniMax 音乐 API（Suno 没有公开 API，不用）。
+- 只在两处让模型决策：生成分镜，以及「审片 → 返工某一镜」。其余是确定性流水线。审片先只审文本。
+- ffmpeg：模型只给结构化参数，程序拼 argv 列表，不经过 shell；只写 `runs/<run_id>/`；硬超时并杀进程组。
+- 付费异步调用：带幂等键和服务端 `provider_job_id`；状态 pending / succeeded / failed / unknown；恢复时按 job id 查，不重复提交；结果未知时成本记 None 而不是 0。
+- 完成判定：模型说完成只是候选，必须由 ffprobe 检查通过、证据绑定实际产物哈希。
+- 付费调用前先预留预算，超出进入等待审批。状态机 + checkpoint，原子写。
+- 出图和配音按（prompt、参数）哈希缓存。
+- 评测：先 3 题 × 2–3 次，再扩到 10 题 × 3 次，报告 pass@k 和 pass^k；程序检查 → 模型评审 → 人工复核。
+- MiniMax 国际站 `api.minimax.io`，国内站 `api.minimaxi.com`，key 和 host 要匹配区域。
+
+## 学习者背景与偏好
+
+- 后端开发背景（Go），用过 Claude Code、Codex、MiniMax。
+- 看视频学不进去，要项目驱动、每一步都有能验收的产出。
+- 目标：项目做完能在面试里讲清设计取舍和踩过的坑，所以每个能力点都要落到一句“面试怎么讲”。
