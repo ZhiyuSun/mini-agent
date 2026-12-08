@@ -53,3 +53,6 @@ while 模型还想调工具:
 ## 学习规划
 
 用视频 Agent 项目学完 AI Agent 训练营的 6 周规划：[docs/learning-plan.md](docs/learning-plan.md)
+
+- 当前进度：[docs/progress.md](docs/progress.md)
+- 换教练 / 接手 agent 先读：[docs/HANDOFF.md](docs/HANDOFF.md)
