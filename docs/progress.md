@@ -8,8 +8,8 @@
 
 ## 当前位置
 
-- **第 1 周，进行中的题：1-2 模型 API 与 Adapter（异常分类 + 有界重试）**。题目已出，等 jordan 提 PR（建议分支 `chongshi`）。
-- 第 1 周剩余顺序：1-2 → 1-1 三主题评测 → 1-6/7 网关 → 1-3 事件 JSONL。
+- **第 1 周，下一题：1-1 三主题评测**。1-2 已完成（#8）。
+- 第 1 周剩余顺序：1-1 三主题评测 → 1-6/7 网关 → 1-3 事件 JSONL。
 
 ## 第 1 周：模型调用层
 
@@ -20,7 +20,7 @@
 | 接真模型 + CLI（为 1-2 打底） | 已完成 | #5 | `runtime/llm.py` 用 OpenAI SDK 接 DeepSeek；`llm_types.py` 作为 agent 与 runtime 的契约；`finish_reason=length` 按失败处理；MockTransport 单测 |
 | 运行记录 | 已完成 | #6 | `runs/<时间戳>/run.json` 三种结局都写（状态、模型、思考参数、耗时、每轮耗时）；`attempts.json` 保留修复记录；`narration_too_fast` 提示给出“最多 X 字 / 需删 Y 字” |
 | 1-4 Prompt Engineering | 已完成 | #7 | `prompts/storyboard/v1.j2` + jinja2 StrictUndefined；主题放不可信分隔区并转义；字数预算由代码算好再渲染；run.json 记 `prompt_version` 和 `prompt_fingerprint` |
-| 1-2 模型 API 与 Adapter | **进行中** | — | 目标：`ModelCallError` 带 code/retryable/status_code；`runtime/retry.py` 有界重试（次数、总时限、Retry-After 上限，sleep/clock 可注入）；传输层重试与修复循环分开计数并写进 run.json |
+| 1-2 模型 API 与 Adapter | 已完成 | #8 | `ModelCallError` 带 code/retryable/status_code/retry_after，错误码是 `llm_types.ModelCallErrorCode`（Literal）；`runtime/retry.py` 有界重试：每轮最多 3 次、60 秒，sleep 前检查剩余时间，Retry-After（含 `retry-after-ms`）超过 8 秒就放弃；只捕获 `ModelCallError`；SDK `max_retries=0`；run.json 的 `round_transport` 逐轮记录尝试次数、错误码、累计等待 |
 | 1-1 首个 Agent Loop（评测题） | 未开始 | — | 再加 2 个主题，凑 3 道评测题，一条命令跑完 |
 | 1-6 / 1-7 LLM Gateway | 未开始 | — | 进程内 gateway 模块：逻辑模型名映射、fallback、按调用记 token 和成本 |
 | 1-3 Streaming | 未开始 | — | 阶段事件带 `run_id` 和序号写 JSONL |
@@ -49,9 +49,10 @@
 做后续题时顺手处理，处理完从这里删掉并写进对应行。
 
 1. **短时长不收敛**（#6、#7 的真跑数据）：8 秒、关思考时，即使字数预算前置，3 次里仍有 2 次修复 2 轮不收敛。模型知道上限不等于能逐字核对，所以修复循环保留。可选方向：由代码分配每镜秒数，或在预算里留字数余量。适合放到第 4 周用评测数据验证。
-2. **整次生成的总时限**：1-2 加了传输层重试后，最坏请求数 = (修复轮数 + 1) × 传输层尝试次数。是否需要覆盖整次生成的总时限、放 agent 层还是 CLI，是 1-2 的验收问题。
+2. **整次生成的总时限**（#8 结论）：最坏 3 轮 × 3 次 = 9 个请求，名义 180 秒，目前只有单轮传输预算。方案：CLI 配置端到端预算，agent 在生成入口执行，每轮开始前检查剩余时间，并把截止时间传给 runtime；到点中止还需要取消在途请求（对应 2-5 硬超时+取消）。
 3. **Day 1 分镜的事实错误**：把“陀螺效应 + 转向”说成自行车不倒的原因不准确（Kooijman 等，Science 2011：没有陀螺效应和拖曳距也能自稳，质量分布同样关键）。留作第 5 周 RAG / 事实核查的例子。
 4. **技术文章素材**：第 1 篇“修复循环为什么不能靠 JSON mode”，素材是 DeepSeek 只有 `json_object`、关思考时 `narration_too_fast` 的收敛数据（#6、#7 PR 描述里有）。
+5. **退避无抖动**（#8）：单进程影响不大，1-6/7 网关多并发时要加。网关的 fallback 按 `ModelCallErrorCode` 决策（如 `overloaded` 切备用模型，`authentication` 不切）。
 
 ## 待确认事项
 
