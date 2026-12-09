@@ -135,7 +135,7 @@
 | --- | --- | --- | --- |
 | 5-4 Agent 评测 | `week05/5-4/eval_lab.zip`：解压后先读 `step_01`（Rubric 校准）、`step_03`（独立 Trial）、`step_05`（程序评分）、`step_07`（发布门槛）、`step_09`（版本对比） | 先用第 1 周的 3 道题，每题跑 2–3 次，对比两版分镜提示词；跑顺后再扩到 10 题 × 3 次，加上 pass@k、pass^k 和模型评审 | 一张前后对比表：每题变好、退步还是持平 |
 | Week 07 1-8（只读） | `course_materials/week07/1-8_建立Agent评估体系.pdf` | 用例结构照着改：`must`、`must_not`、`budget`、`repetitions`，评测题分开发集和保留集 | — |
-| 3-6 LangGraph | `week03/3-6/release_pipeline/demos/`（这节本身是 Python，可以直接借）：只看 `02_routing`（条件路由）和 `05_loops`（带预算循环） | 把第 3 周的审片 → 返工循环用 LangGraph 再实现一遍，和手写状态机对比 | 两版对比写进 README |
+| 3-6 LangGraph | `week03/3-6/release_pipeline/demos/`（这节本身是 Python，可以直接借）：只看 `02_routing`（条件路由）和 `05_loops`（带预算循环） | ① 先做小练习（约半天）：用 LangGraph 把第 1 周的「分镜 + 修复循环」重写一遍（生成 → 校验 → 条件路由回修复或结束，修复次数做预算），不动手写版，只新增一个对照实现；② 再把第 3 周的审片 → 返工循环用 LangGraph 再实现一遍，和手写状态机对比 | 两版对比写进 README：代码量、可控性（重试/切换模型/事件记录放在哪一层、改起来难不难）、调试体验（出错时能不能直接定位到哪一轮哪个节点）；结论写进面试笔记 |
 | 3-7 阶段三项目 | `3-7/project3/v2/src/`：`cli.ts`、`eval.ts`、`store.ts` | 命令行补齐 new、resume、report、eval | 一条命令跑完全部评测题 |
 | 5-5 Eval 平台（选做） | `5-5/EvalLab/codebaseEval/`：只看 README 里的数据口径 | 评测结果生成一页静态 HTML 报告 | 「执行完成」和「通过」分开显示 |
 | 2-3 MCP（从第 2 周移来） | `week02/2-3/mcp_server_v1.py`、`mcp_client_v1.py`、`mcp_host_v1.py` | 只做一个方向：把 video-agent 暴露成 MCP Server（`make_video`、`get_run`），付费步骤仍然走 `invoke()` 治理和预算审批 | 在 Claude Code 里一句话生成视频 |
@@ -145,8 +145,11 @@
 - [ ] 一张前后对比表（3 题，每题 2–3 次）
 - [ ] 简历加上这个项目，README 里放成片、恢复演示和对比表，开始投递
 - [ ] 第 1 篇技术文章（见下方「贯穿第 5–7 周」），和简历一起发出去
+- [ ] LangGraph 对比练习：分镜 + 修复循环的 LangGraph 版和手写版对比（代码量、可控性、调试体验）
 
-面试题：怎么证明改了 Prompt 之后变好了？pass@k 和 pass^k 各说明什么？什么时候用 LangGraph，什么时候自己写状态机？
+面试题：怎么证明改了 Prompt 之后变好了？pass@k 和 pass^k 各说明什么？什么时候用 LangGraph，什么时候自己写状态机？为什么核心循环自己写、哪些部分会交给框架？（企业常见做法是「薄框架 + 自研核心」：原型和内部工具直接用框架，上线的核心循环、重试、校验、观测多半自研或只借框架的一小块。）
+
+为什么加这个练习：计划整体是「自己实现每一层」，对 LangGraph 这类框架的 API 和惯用写法只会很浅，而不少 JD 写「熟悉 LangChain / LangGraph」。手写版练的是框架底下的机制，LangGraph 版补上框架用法，面试时两边都能讲。
 
 ## 第 4 周之后的主线：把 video-agent 演进成长视频切片 Agent
 
