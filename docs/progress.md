@@ -8,8 +8,7 @@
 
 ## 当前位置
 
-- **第 1 周，下一题：1-6/7 网关**。1-1 已完成（#9）。
-- 第 1 周剩余顺序：1-6/7 网关 → 1-3 事件 JSONL。
+- **第 1 周，下一题：1-3 事件 JSONL**（第 1 周最后一题）。1-6/7 网关已完成（#10、#11）。
 
 ## 第 1 周：模型调用层
 
@@ -22,14 +21,14 @@
 | 1-4 Prompt Engineering | 已完成 | #7 | `prompts/storyboard/v1.j2` + jinja2 StrictUndefined；主题放不可信分隔区并转义；字数预算由代码算好再渲染；run.json 记 `prompt_version` 和 `prompt_fingerprint` |
 | 1-2 模型 API 与 Adapter | 已完成 | #8 | `ModelCallError` 带 code/retryable/status_code/retry_after，错误码是 `llm_types.ModelCallErrorCode`（Literal）；`runtime/retry.py` 有界重试：每轮最多 3 次、60 秒，sleep 前检查剩余时间，Retry-After（含 `retry-after-ms`）超过 8 秒就放弃；只捕获 `ModelCallError`；SDK `max_retries=0`；run.json 的 `round_transport` 逐轮记录尝试次数、错误码、累计等待 |
 | 1-1 首个 Agent Loop（评测题） | 已完成 | #9 | `python -m evals.run_eval --repeat N`：3 题（20 秒自行车、8 秒露珠、36 秒水循环）；CLI 和评测共用 `runtime/storyboard_run.py`；通过 / 不通过 / 执行失败分开计，执行失败不进分母；配置和账户类错误（`config_missing`、`config_invalid`、`authentication`、`insufficient_balance`）中止整批并退出 1；旁白填充率下限 60%；`summary.json` 记模型、prompt 版本和每次指纹 |
-| 1-6 / 1-7 LLM Gateway | 未开始 | — | 进程内 gateway 模块：逻辑模型名映射、fallback、按调用记 token 和成本 |
+| 1-6 / 1-7 LLM Gateway | 已完成 | #10、#11 | `runtime/gateway.py`：逻辑名 `storyboard` 映射主备路由（`LLM_FALLBACK_MODEL`，可单独配 base_url 和 key）；按 `ModelCallErrorCode` 的策略表决定是否切换（配置、认证、余额、请求错误、截断不切），重试用完才切，主备共用一个截止时间；截止时间只挡新尝试，逾期但成功的响应照用；run.json 和评测按实际回答的模型记录。`runtime/pricing.py`：按实际路由模型和请求 UTC 时段（DeepSeek 高峰价 ×2）计价，缓存命中和未命中分开算，拿不到 usage 记 None；run.json 分首轮和修复轮，summary 有每次通过的成本。第一批 3×1：$0.00186，修复轮约占 39% |
 | 1-3 Streaming | 未开始 | — | 阶段事件带 `run_id` 和序号写 JSONL |
 
 本周交付：
 
 - [x] 自行车主题分镜，总时长检查通过
 - [x] Pydantic 校验，错误能修复或明确失败
-- [ ] 每次模型调用都有成本记录（1-6/7 做）
+- [x] 每次模型调用都有成本记录（#11）
 
 ## 第 2–7 周
 
@@ -51,10 +50,11 @@
 做后续题时顺手处理，处理完从这里删掉并写进对应行。
 
 1. **字数不收敛**（#6、#7、#9 的真跑数据）：失败全是 `narration_too_fast`。#9 第一批 3 × 3（`deepseek-flash`、关思考）：8 秒露珠 3/3 通过，20 秒自行车 1/3，36 秒水循环 2/3（另 1 次被填充率拦下）。加上 #7 自行车 8 秒 3 次里 2 次不收敛，更像是主题难、不是时长短，但时长和主题绑在一起、样本太少，不能下结论。修复要么一轮就好，要么连着几轮报同一个错，单纯加修复次数大概没用。第 4 周：同一主题跑多个时长把两者分开，再看超出字数决定留余量还是代码分配每镜秒数。
-2. **整次生成的总时限**（#8 结论）：最坏 3 轮 × 3 次 = 9 个请求，名义 180 秒，目前只有单轮传输预算。方案：CLI 配置端到端预算，agent 在生成入口执行，每轮开始前检查剩余时间，并把截止时间传给 runtime；到点中止还需要取消在途请求（对应 2-5 硬超时+取消）。
+2. **整次生成的总时限**（#8 结论）：最坏 3 轮 × 3 次 = 9 个请求，名义 180 秒，目前只有单轮传输预算（#10 起主备共用这一轮的 60 秒）。另外 SDK 的 `timeout` 是 httpx 单次读取超时，DeepSeek 非流式排队时会持续回空行、最长 10 分钟，所以单次请求能远超 60 秒，只有取消在途请求才能真正封顶。方案：CLI 配置端到端预算，agent 在生成入口执行，每轮开始前检查剩余时间，并把截止时间传给 runtime；到点中止还需要取消在途请求（对应 2-5 硬超时+取消）。
 3. **Day 1 分镜的事实错误**：把“陀螺效应 + 转向”说成自行车不倒的原因不准确（Kooijman 等，Science 2011：没有陀螺效应和拖曳距也能自稳，质量分布同样关键）。第 5 周 RAG 已改为字幕检索，这条不再有实现落点；留作面试里「模型事实错误怎么防」的例子。
 4. **技术文章素材**：第 1 篇“修复循环为什么不能靠 JSON mode”，素材是 DeepSeek 只有 `json_object`、关思考时 `narration_too_fast` 的收敛数据（#6、#7 PR 描述里有）。
-5. **退避无抖动**（#8）：单进程影响不大，1-6/7 网关多并发时要加。网关的 fallback 按 `ModelCallErrorCode` 决策（如 `overloaded` 切备用模型，`authentication` 不切）。
+5. **退避无抖动、无熔断**（#8、#10）：单进程影响不大，第 5 周上线服务或分块并发调用时再加抖动和熔断器（参考 1-7 的 circuit_breaker）。主备都是 DeepSeek 时只能防模型级故障，跨供应商备用到时一并考虑。
+8. **失败尝试的成本记为未知**（#11）：429、503 这类被拒的请求也记未知，只要有一次重试，每次通过的成本就是 null。可以补一个用已知成本算的下限；有空时拿 DeepSeek 控制台用量对一次账。
 6. **填充率阈值**（#9）：60% 是经验值，有配音后用实际音频时长校准。
 7. **编排层位置**（#9）：`runtime/storyboard_run.py` 依赖 `agent`，第 2 周加出图、配音后考虑单独拆一层。
 
