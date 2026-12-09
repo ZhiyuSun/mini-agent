@@ -8,7 +8,7 @@
 
 ## 当前位置
 
-- **第 1 周，下一题：1-3 事件 JSONL**（第 1 周最后一题）。1-6/7 网关已完成（#10、#11）。
+- **第 1 周已全部完成**（1-3 事件 JSONL #12 于 2026-12-09 合并）。下一步：第 2 周工具层，从 2-1 开始。
 
 ## 第 1 周：模型调用层
 
@@ -22,7 +22,7 @@
 | 1-2 模型 API 与 Adapter | 已完成 | #8 | `ModelCallError` 带 code/retryable/status_code/retry_after，错误码是 `llm_types.ModelCallErrorCode`（Literal）；`runtime/retry.py` 有界重试：每轮最多 3 次、60 秒，sleep 前检查剩余时间，Retry-After（含 `retry-after-ms`）超过 8 秒就放弃；只捕获 `ModelCallError`；SDK `max_retries=0`；run.json 的 `round_transport` 逐轮记录尝试次数、错误码、累计等待 |
 | 1-1 首个 Agent Loop（评测题） | 已完成 | #9 | `python -m evals.run_eval --repeat N`：3 题（20 秒自行车、8 秒露珠、36 秒水循环）；CLI 和评测共用 `runtime/storyboard_run.py`；通过 / 不通过 / 执行失败分开计，执行失败不进分母；配置和账户类错误（`config_missing`、`config_invalid`、`authentication`、`insufficient_balance`）中止整批并退出 1；旁白填充率下限 60%；`summary.json` 记模型、prompt 版本和每次指纹 |
 | 1-6 / 1-7 LLM Gateway | 已完成 | #10、#11 | `runtime/gateway.py`：逻辑名 `storyboard` 映射主备路由（`LLM_FALLBACK_MODEL`，可单独配 base_url 和 key）；按 `ModelCallErrorCode` 的策略表决定是否切换（配置、认证、余额、请求错误、截断不切），重试用完才切，主备共用一个截止时间；截止时间只挡新尝试，逾期但成功的响应照用；run.json 和评测按实际回答的模型记录。`runtime/pricing.py`：按实际路由模型和请求 UTC 时段（DeepSeek 高峰价 ×2）计价，缓存命中和未命中分开算，拿不到 usage 记 None；run.json 分首轮和修复轮，summary 有每次通过的成本。第一批 3×1：$0.00186，修复轮约占 39% |
-| 1-3 Streaming | 未开始 | — | 阶段事件带 `run_id` 和序号写 JSONL |
+| 1-3 Streaming | 已完成 | #12 | 开跑即建 `runs/<run_id>/`，`events.jsonl` 每行 `run_id`、从 0 连续的 `seq`、UTC `ts`、`type`、`data`，写一行 flush 一次；事件：`run.started` → 每轮 `round.started` / `round.finished`（initial/repair、valid/invalid/model_call_failed、错误码、耗时、实际模型）→ `run.completed` / `run.failed` 恰好一次；意外异常和 Ctrl+C 先记 `run.failed`（unexpected_error / interrupted）再原样抛出；agent 层通过注入的 `on_round` 回调上报，不碰文件；写入前脱敏，只放摘要。真跑 Ctrl+C 能看到停在第 1 轮 |
 
 本周交付：
 
@@ -56,6 +56,7 @@
 5. **退避无抖动、无熔断**（#8、#10）：单进程影响不大，第 5 周上线服务或分块并发调用时再加抖动和熔断器（参考 1-7 的 circuit_breaker）。主备都是 DeepSeek 时只能防模型级故障，跨供应商备用到时一并考虑。
 8. **失败尝试的成本记为未知**（#11）：429、503 这类被拒的请求也记未知，只要有一次重试，每次通过的成本就是 null。可以补一个用已知成本算的下限；有空时拿 DeepSeek 控制台用量对一次账。
 6. **填充率阈值**（#9）：60% 是经验值，有配音后用实际音频时长校准。
+9. **事件日志后续**（#12）：transport 层重试和备用切换事件未进日志（第 7 周做网页进度时把回调传进 gateway）；写日志失败目前会让运行失败，日志成为 SSE 数据源前再决定是否降级；末行可能半写，续读方要跳过；`on_round(n, None)` 可拆成开始/结束两个回调。
 7. **编排层位置**（#9）：`runtime/storyboard_run.py` 依赖 `agent`，第 2 周加出图、配音后考虑单独拆一层。
 
 ## 待确认事项
