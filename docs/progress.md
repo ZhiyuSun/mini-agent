@@ -8,7 +8,7 @@
 
 ## 当前位置
 
-- **第 2 周第 0 步（先做成片）已完成**（#16、#17、#18，2026-12-09 合并）：`python -m pipeline.video runs/<run_id>` 从分镜跑出有声 MP4。下一步：2-1 Function Calling，把出图、配音、合成整理成带 Input / Output / Error Schema 的工具。
+- **第 2 周第 0 步（先做成片）已完成**（#16、#17、#18，2026-12-09 合并）：`python -m pipeline.video runs/<run_id>` 从分镜跑出有声 MP4。2-1 Function Calling 已完成（#19）。下一步：2-2 Tool Runtime（注册表、每个 run 的工具快照、prepare / execute / finalize）。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -40,7 +40,7 @@
 | 0a 每镜出图 | 已完成 | #16 | `tools/image.py` 调 MiniMax `image-01`（国内站 0.025 元/张，国际站 $0.0035/张），1280×720，镜头编号作 seed；只对 1002 限流有界重试，超时、断网不重发（可能已计费）；200 响应体里的 `base_resp` 和 `success_count=0` 都按失败处理；URL 24 小时失效，拿到立即下载；`images.json` 记 trace id、`cost` + `currency`（按 host 定价，未知记 null） |
 | 0b 每镜配音 | 已完成 | #17 | `tools/tts.py` 调同步 T2A `speech-2.8-turbo`，`output_format=hex`（没有“已扣费没下载”的中间态）；1002 / 1039 可重试，1001 / 超时不重试；按响应 `usage_characters` 计价（国内站汉字算 2 字符）；`tools/minimax.py` 抽出站点校验、Bearer 请求、`base_resp` 检查、重试执行和报价；`voice.json` 记分镜秒数、实测秒数和差值 |
 | 0c 合成成片 | 已完成 | #18 | `tools/ffmpeg.py` 只收结构化参数、拼 argv、不经 shell、路径限定在运行目录；字幕用 Pillow 画透明 PNG 再 overlay，旁白进不了滤镜语法；每镜时长取 `max(分镜秒数, ffprobe 测的 MP3 时长)` 对齐整帧，按镜渲染 `segments/` 再 concat；ffprobe 验双流和时长（容差 0.3 秒）后才发布 `final.mp4`，`render.json` 记 sha256。`pipeline.video` 一条命令跑完三步 |
-| 2-1 Function Calling | 未开始 | — | — |
+| 2-1 Function Calling | 已完成 | #19 | `tools/definition.py`：`ToolDefinition`（name、description、Input / Output Schema、handler、`to_model_tool()`）、`ExecutionContext`（run_id、run_dir、分镜、各 client，只由 runtime 注入）、`ToolError`（Literal 码 + `retryable` + 参数错误的 `issues` 字段路径和原因，不回显输入）。三个工具 `generate_shot_image(shot, prompt)`、`synthesize_shot_voice(shot, text)`、`render_video()`，Input 不含 run_id 和路径，`extra=forbid` + `strict`；`call_tool` 解析 → 校验 → 执行 → 校验输出，被拒时 handler 执行 0 次，只映射工具已知故障，代码 bug 原样抛出。`retryable` 只对业务限流为真。`pipeline.*` 全部改走 `call_tool`；字幕按实际配音文案出；新产物写入后删 `render.json` |
 | 2-2 Tool Runtime | 未开始 | — | — |
 | 2-4 工具治理 | 未开始 | — | — |
 | 2-5 硬超时与取消 | 未开始 | — | — |
@@ -80,7 +80,7 @@
 8. **失败尝试的成本记为未知**（#11）：429、503 这类被拒的请求也记未知，只要有一次重试，每次通过的成本就是 null。可以补一个用已知成本算的下限；有空时拿 DeepSeek 控制台用量对一次账。
 6. **填充率阈值**（#9）：60% 是经验值，有配音后用实际音频时长校准。
 10. **语速上限没校准**（#17、#18）：配音实测约 3 字/秒（第 1 镜 11 字 3.67 秒），分镜校验用 `MAX_NARRATION_RATE = 4.5`，所以模型守规矩配音也必然超时：8 秒分镜成片 9.2～9.9 秒，同一分镜两次配音时长不同。第 1 条「字数不收敛」可能部分源于此。第 4 周用多主题、多次配音实测定常数；严格控时长的办法是上游校准或第 3 周返工那一镜，不在合成时截断或加速。
-11. **工具层遗留**（#16–#18）：工具错误码从 `Literal` 退成 `str`（2-1 统一 Error Schema 时收回）；ffmpeg 只有 `subprocess.run(timeout=)`，不杀进程组，合成失败不写失败记录（2-5）；出图下载失败没存 URL（第 3 周恢复时补）；第 1 镜出图几乎空白（第 3 周审片）。
+11. **工具层遗留**（#16–#19）：`tools/media.py` 反向依赖 `pipeline`（2-2 挪层）；ffmpeg 只有 `subprocess.run(timeout=)`，不杀进程组，合成失败不写失败记录（2-5）；出图下载失败没存 URL（第 3 周恢复时补）；第 1 镜出图几乎空白（第 3 周审片）。
 9. **事件日志后续**（#12）：transport 层重试和备用切换事件未进日志（第 7 周做网页进度时把回调传进 gateway）；写日志失败目前会让运行失败，日志成为 SSE 数据源前再决定是否降级；末行可能半写，续读方要跳过；`on_round(n, None)` 可拆成开始/结束两个回调。
 7. **编排层位置**（#9）：`runtime/storyboard_run.py` 依赖 `agent`，第 2 周加出图、配音后考虑单独拆一层。
 
