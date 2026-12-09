@@ -4,12 +4,12 @@
 >
 > 计划原文：[learning-plan.md](learning-plan.md)。接手说明：[HANDOFF.md](HANDOFF.md)。代码仓库：[ZhiyuSun/video-agent](https://github.com/ZhiyuSun/video-agent)。下表的 PR 编号默认指 video-agent。
 
-最后更新：2026-12-08
+最后更新：2026-12-09
 
 ## 当前位置
 
-- **第 1 周，下一题：1-1 三主题评测**。1-2 已完成（#8）。
-- 第 1 周剩余顺序：1-1 三主题评测 → 1-6/7 网关 → 1-3 事件 JSONL。
+- **第 1 周，下一题：1-6/7 网关**。1-1 已完成（#9）。
+- 第 1 周剩余顺序：1-6/7 网关 → 1-3 事件 JSONL。
 
 ## 第 1 周：模型调用层
 
@@ -21,7 +21,7 @@
 | 运行记录 | 已完成 | #6 | `runs/<时间戳>/run.json` 三种结局都写（状态、模型、思考参数、耗时、每轮耗时）；`attempts.json` 保留修复记录；`narration_too_fast` 提示给出“最多 X 字 / 需删 Y 字” |
 | 1-4 Prompt Engineering | 已完成 | #7 | `prompts/storyboard/v1.j2` + jinja2 StrictUndefined；主题放不可信分隔区并转义；字数预算由代码算好再渲染；run.json 记 `prompt_version` 和 `prompt_fingerprint` |
 | 1-2 模型 API 与 Adapter | 已完成 | #8 | `ModelCallError` 带 code/retryable/status_code/retry_after，错误码是 `llm_types.ModelCallErrorCode`（Literal）；`runtime/retry.py` 有界重试：每轮最多 3 次、60 秒，sleep 前检查剩余时间，Retry-After（含 `retry-after-ms`）超过 8 秒就放弃；只捕获 `ModelCallError`；SDK `max_retries=0`；run.json 的 `round_transport` 逐轮记录尝试次数、错误码、累计等待 |
-| 1-1 首个 Agent Loop（评测题） | 未开始 | — | 再加 2 个主题，凑 3 道评测题，一条命令跑完 |
+| 1-1 首个 Agent Loop（评测题） | 已完成 | #9 | `python -m evals.run_eval --repeat N`：3 题（20 秒自行车、8 秒露珠、36 秒水循环）；CLI 和评测共用 `runtime/storyboard_run.py`；通过 / 不通过 / 执行失败分开计，执行失败不进分母；配置和账户类错误（`config_missing`、`config_invalid`、`authentication`、`insufficient_balance`）中止整批并退出 1；旁白填充率下限 60%；`summary.json` 记模型、prompt 版本和每次指纹 |
 | 1-6 / 1-7 LLM Gateway | 未开始 | — | 进程内 gateway 模块：逻辑模型名映射、fallback、按调用记 token 和成本 |
 | 1-3 Streaming | 未开始 | — | 阶段事件带 `run_id` 和序号写 JSONL |
 
@@ -50,11 +50,13 @@
 
 做后续题时顺手处理，处理完从这里删掉并写进对应行。
 
-1. **短时长不收敛**（#6、#7 的真跑数据）：8 秒、关思考时，即使字数预算前置，3 次里仍有 2 次修复 2 轮不收敛。模型知道上限不等于能逐字核对，所以修复循环保留。可选方向：由代码分配每镜秒数，或在预算里留字数余量。适合放到第 4 周用评测数据验证。
+1. **字数不收敛**（#6、#7、#9 的真跑数据）：失败全是 `narration_too_fast`。#9 第一批 3 × 3（`deepseek-flash`、关思考）：8 秒露珠 3/3 通过，20 秒自行车 1/3，36 秒水循环 2/3（另 1 次被填充率拦下）。加上 #7 自行车 8 秒 3 次里 2 次不收敛，更像是主题难、不是时长短，但时长和主题绑在一起、样本太少，不能下结论。修复要么一轮就好，要么连着几轮报同一个错，单纯加修复次数大概没用。第 4 周：同一主题跑多个时长把两者分开，再看超出字数决定留余量还是代码分配每镜秒数。
 2. **整次生成的总时限**（#8 结论）：最坏 3 轮 × 3 次 = 9 个请求，名义 180 秒，目前只有单轮传输预算。方案：CLI 配置端到端预算，agent 在生成入口执行，每轮开始前检查剩余时间，并把截止时间传给 runtime；到点中止还需要取消在途请求（对应 2-5 硬超时+取消）。
 3. **Day 1 分镜的事实错误**：把“陀螺效应 + 转向”说成自行车不倒的原因不准确（Kooijman 等，Science 2011：没有陀螺效应和拖曳距也能自稳，质量分布同样关键）。第 5 周 RAG 已改为字幕检索，这条不再有实现落点；留作面试里「模型事实错误怎么防」的例子。
 4. **技术文章素材**：第 1 篇“修复循环为什么不能靠 JSON mode”，素材是 DeepSeek 只有 `json_object`、关思考时 `narration_too_fast` 的收敛数据（#6、#7 PR 描述里有）。
 5. **退避无抖动**（#8）：单进程影响不大，1-6/7 网关多并发时要加。网关的 fallback 按 `ModelCallErrorCode` 决策（如 `overloaded` 切备用模型，`authentication` 不切）。
+6. **填充率阈值**（#9）：60% 是经验值，有配音后用实际音频时长校准。
+7. **编排层位置**（#9）：`runtime/storyboard_run.py` 依赖 `agent`，第 2 周加出图、配音后考虑单独拆一层。
 
 ## 待确认事项
 
