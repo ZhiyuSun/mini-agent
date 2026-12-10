@@ -9,7 +9,7 @@
 ## 当前位置
 
 - **第 2 周第 0 步（先做成片）已完成**（#16、#17、#18，2026-12-09 合并）：`python -m pipeline.video runs/<run_id>` 从分镜跑出有声 MP4。2-1 Function Calling（#19）、2-2 Tool Runtime（#20）、内容哈希缓存（#21，12-10 调到 2-4 之前）已完成。2-5 硬超时与取消（#22、#23/#24）、2-4 工具治理（#25）已完成。**第 2 周全部完成**，架构快照见 video-agent `docs/architecture/week2.md`。下一步：第 3 周（3-3 中断恢复主线）。
-- **第 3 周进行中**：3-3 中断恢复已完成（#27）。下一题 3-1 审片 → 返工循环 + LoopGuard。
+- **第 3 周进行中**：3-3 中断恢复（#27）、3-1 审片 → 返工循环 + LoopGuard（#28）已完成。下一题 3-2 完成契约（每镜带证据，审片加看图）。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -61,10 +61,11 @@
 | 步骤 | 状态 | PR | 产出 |
 | --- | --- | --- | --- |
 | 3-3 状态机与 Checkpoint（含 W07 1-6 对照） | 已完成 | #27 | 配音改走 MiniMax 异步接口（`POST /v1/t2a_async_v2` → `GET /v1/query/t2a_async_query_v2` → `GET /v1/files/retrieve_content`，实测下载是 TAR，内含 mp3 和 `.extra` 时长）。`runs/<id>/voice_tasks.json` 每镜任务台账：发请求前原子写 `submitting`，拿到 task_id 立刻写 `submitted`，再轮询；明确被拒记 failed，超时/断网记 unknown。重开时有 task_id 只查不提交（审计理由 `resume_existing_task`，不占付费名额）；停在 submitting 转 unknown，需 `--resubmit-unknown`；Expired 记账后自动补交一次，仍走付费闸门；台账存 payload 和站点哈希防误用。真跑：提交后 Ctrl-C，重开续查同一 task_id，审计只有一次付费提交。W07 1-6 的四种中断位置已逐一对照，不再单独出 3-3B |
+| 3-1 Agent Loop（审片 → 返工 + LoopGuard） | 已完成 | #28 | `python -m pipeline.review runs/<id>`：出图配音后、合成前审内容（事实、旁白画面是否相符、衔接；不审时长，合成按 max(分镜, 实测配音)）。严格 JSON 决策 pass / redo(rewrite_narration 或 rewrite_visual, shot)，不合法、越界、超字数都消耗一轮并只回喂错误位置。返工走工具 runtime（付费闸门、缓存、配音台账照常生效），原分镜不动，成功改动另存 `storyboard.reviewed.json`，`review.json` 逐轮记录，结束后只合成一次。`agent/loop_guard.py` 纯类：最多 4 轮，指纹 `(动作, shot)` 第 3 次在 handler 前拦，停止原因只设一次。review 必改：超时后的配音恢复由代码用原参数先查单，待定镜拒绝新返工（`VOICE_TASK_PENDING`），不靠 prompt 让模型复述原文。真跑：植入的「全靠陀螺效应」被改正；但模型 pass 时画面像汽车，只看文本不够 → 3-2 |
 
 ## 第 4–7 周
 
-第 3 周其余题（3-1、3-2、3-4、3-5）和第 4–7 周**未开始**，课时和验收见 [learning-plan.md](learning-plan.md)。概要：
+第 3 周其余题（3-2、3-4、3-5）和第 4–7 周**未开始**，课时和验收见 [learning-plan.md](learning-plan.md)。概要：
 
 | 周 | 主题 | 主要产出 |
 | --- | --- | --- |
@@ -98,7 +99,7 @@
 | 事项 | 什么时候前要定 | 状态 |
 | --- | --- | --- |
 | MiniMax 长文本 TTS 是否异步（提交 → 任务 ID → 轮询），决定第 3 周恢复演示能否做 | 第 3 周开始前 | 已确认（12-09）：有异步接口 `POST /v1/t2a_async_v2`，提交即返回 `task_id` 和 `file_id`，完成后用文件接口下载（链接 9 小时有效）；查询路径 12-10 已核对：`GET /v1/query/t2a_async_query_v2?task_id=`，状态 Processing/Success/Failed/Expired，限 10 次/秒；下载 `GET /v1/files/retrieve_content?file_id=` |
-| 当前 DeepSeek 模型是否支持图片输入（审片看关键帧） | 第 3 周审片循环前 | 未确认；先只审文本 |
+| 当前 DeepSeek 模型是否支持图片输入（审片看关键帧） | 第 3 周审片循环前 | 已确认（12-10，官方 guides/vision）：`deepseek-flash` 支持 `image_url`（base64 / 外链 / file_id），单图最多约 1024 token，与文本同价；assistant 消息带图会报 400；`deepseek-v4-pro` 官方没写，备用模型配 pro 时带图请求不能切过去 |
 | 第 5 周起的主线 | — | 已定：演进成长视频切片 Agent |
 | ASR 用本地开源模型还是云服务（看中文准确率、时间戳粒度、成本） | 第 5 周开始前 | 未确认 |
 | 切片评测用的 2–3 段长视频（必须是自己的或已获授权） | 第 5 周结束前 | 未确认 |
