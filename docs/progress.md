@@ -4,11 +4,12 @@
 >
 > 计划原文：[learning-plan.md](learning-plan.md)。接手说明：[HANDOFF.md](HANDOFF.md)。代码仓库：[ZhiyuSun/video-agent](https://github.com/ZhiyuSun/video-agent)。下表的 PR 编号默认指 video-agent。
 
-最后更新：2026-12-09
+最后更新：2026-12-10
 
 ## 当前位置
 
 - **第 2 周第 0 步（先做成片）已完成**（#16、#17、#18，2026-12-09 合并）：`python -m pipeline.video runs/<run_id>` 从分镜跑出有声 MP4。2-1 Function Calling（#19）、2-2 Tool Runtime（#20）、内容哈希缓存（#21，12-10 调到 2-4 之前）已完成。2-5 硬超时与取消（#22、#23/#24）、2-4 工具治理（#25）已完成。**第 2 周全部完成**，架构快照见 video-agent `docs/architecture/week2.md`。下一步：第 3 周（3-3 中断恢复主线）。
+- **第 3 周进行中**：3-3 中断恢复已完成（#27）。下一题 3-1 审片 → 返工循环 + LoopGuard。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -55,9 +56,15 @@
 
 架构快照：`docs/architecture/week2.md` + `week2.svg`（第 2 周完成后出，jordan 12-09 约定：按阶段出，不按题出）。
 
-## 第 3–7 周
+## 第 3 周：能中断恢复
 
-全部**未开始**，课时和验收见 [learning-plan.md](learning-plan.md)。概要：
+| 步骤 | 状态 | PR | 产出 |
+| --- | --- | --- | --- |
+| 3-3 状态机与 Checkpoint（含 W07 1-6 对照） | 已完成 | #27 | 配音改走 MiniMax 异步接口（`POST /v1/t2a_async_v2` → `GET /v1/query/t2a_async_query_v2` → `GET /v1/files/retrieve_content`，实测下载是 TAR，内含 mp3 和 `.extra` 时长）。`runs/<id>/voice_tasks.json` 每镜任务台账：发请求前原子写 `submitting`，拿到 task_id 立刻写 `submitted`，再轮询；明确被拒记 failed，超时/断网记 unknown。重开时有 task_id 只查不提交（审计理由 `resume_existing_task`，不占付费名额）；停在 submitting 转 unknown，需 `--resubmit-unknown`；Expired 记账后自动补交一次，仍走付费闸门；台账存 payload 和站点哈希防误用。真跑：提交后 Ctrl-C，重开续查同一 task_id，审计只有一次付费提交。W07 1-6 的四种中断位置已逐一对照，不再单独出 3-3B |
+
+## 第 4–7 周
+
+第 3 周其余题（3-1、3-2、3-4、3-5）和第 4–7 周**未开始**，课时和验收见 [learning-plan.md](learning-plan.md)。概要：
 
 | 周 | 主题 | 主要产出 |
 | --- | --- | --- |
@@ -79,9 +86,10 @@
 4. **技术文章素材**：第 1 篇“修复循环为什么不能靠 JSON mode”，素材是 DeepSeek 只有 `json_object`、关思考时 `narration_too_fast` 的收敛数据（#6、#7 PR 描述里有）。
 5. **退避无抖动、无熔断**（#8、#10）：单进程影响不大，第 5 周上线服务或分块并发调用时再加抖动和熔断器（参考 1-7 的 circuit_breaker）。主备都是 DeepSeek 时只能防模型级故障，跨供应商备用到时一并考虑。
 8. **失败尝试的成本记为未知**（#11）：429、503 这类被拒的请求也记未知，只要有一次重试，每次通过的成本就是 null。可以补一个用已知成本算的下限；有空时拿 DeepSeek 控制台用量对一次账。
+12. **中断恢复遗留**（#27）：远端明确返回 failed 后，同一段旁白没有 CLI 重提入口（只能改旁白或删台账）；`write_atomic` 只 rename 不 fsync，防进程被杀够用，防断电不够；MiniMax 异步接口没有幂等键，所以 unknown 只能人工确认。
 6. **填充率阈值**（#9）：60% 是经验值，有配音后用实际音频时长校准。
 10. **语速上限没校准**（#17、#18）：配音实测约 3 字/秒（第 1 镜 11 字 3.67 秒），分镜校验用 `MAX_NARRATION_RATE = 4.5`，所以模型守规矩配音也必然超时：8 秒分镜成片 9.2～9.9 秒，同一分镜两次配音时长不同。第 1 条「字数不收敛」可能部分源于此。第 4 周用多主题、多次配音实测定常数；严格控时长的办法是上游校准或第 3 周返工那一镜，不在合成时截断或加速。
-11. **工具层遗留**（#16–#25）：显式 transport 后 httpx 不读 `HTTPS_PROXY`（走代理要显式配置），MiniMax 还没接截止时间 transport；两个进程同时冷启动同一缓存 key 会各自付费（第 5 周服务化时按 key 加锁）；~~停用开关没接配置来源~~（#25 接环境变量）；付费额度的文件锁持有整个付费调用，并发时排队（第 5 周拆成锁内占名额、锁外调用）；额度只按次数不按金额；handler 成功后写 `tool_calls.jsonl` 失败会被当成失败；~~ffmpeg 不杀进程组、合成失败不写记录~~（#22 已解决）；出图下载失败没存 URL（第 3 周恢复时补）；第 1 镜出图几乎空白（第 3 周审片）。
+11. **工具层遗留**（#16–#25）：显式 transport 后 httpx 不读 `HTTPS_PROXY`（走代理要显式配置），MiniMax 还没接截止时间 transport；两个进程同时冷启动同一缓存 key 会各自付费（第 5 周服务化时按 key 加锁）；~~停用开关没接配置来源~~（#25 接环境变量）；付费额度的文件锁持有整个付费调用，并发时排队（第 5 周拆成锁内占名额、锁外调用）；额度只按次数不按金额；handler 成功后写 `tool_calls.jsonl` 失败会被当成失败；~~ffmpeg 不杀进程组、合成失败不写记录~~（#22 已解决）；出图下载失败没存 URL（第 3 周有空再补）；第 1 镜出图几乎空白（第 3 周审片）。
 9. **事件日志后续**（#12）：transport 层重试和备用切换事件未进日志（第 7 周做网页进度时把回调传进 gateway）；写日志失败目前会让运行失败，日志成为 SSE 数据源前再决定是否降级；末行可能半写，续读方要跳过；`on_round(n, None)` 可拆成开始/结束两个回调。
 7. **编排层位置**（#9）：`runtime/storyboard_run.py` 依赖 `agent`，第 2 周加出图、配音后考虑单独拆一层。
 
@@ -89,7 +97,7 @@
 
 | 事项 | 什么时候前要定 | 状态 |
 | --- | --- | --- |
-| MiniMax 长文本 TTS 是否异步（提交 → 任务 ID → 轮询），决定第 3 周恢复演示能否做 | 第 3 周开始前 | 已确认（12-09）：有异步接口 `POST /v1/t2a_async_v2`，提交即返回 `task_id` 和 `file_id`，完成后用文件接口下载（链接 9 小时有效）；查询任务的路径第 3 周开工时再核对 |
+| MiniMax 长文本 TTS 是否异步（提交 → 任务 ID → 轮询），决定第 3 周恢复演示能否做 | 第 3 周开始前 | 已确认（12-09）：有异步接口 `POST /v1/t2a_async_v2`，提交即返回 `task_id` 和 `file_id`，完成后用文件接口下载（链接 9 小时有效）；查询路径 12-10 已核对：`GET /v1/query/t2a_async_query_v2?task_id=`，状态 Processing/Success/Failed/Expired，限 10 次/秒；下载 `GET /v1/files/retrieve_content?file_id=` |
 | 当前 DeepSeek 模型是否支持图片输入（审片看关键帧） | 第 3 周审片循环前 | 未确认；先只审文本 |
 | 第 5 周起的主线 | — | 已定：演进成长视频切片 Agent |
 | ASR 用本地开源模型还是云服务（看中文准确率、时间戳粒度、成本） | 第 5 周开始前 | 未确认 |
