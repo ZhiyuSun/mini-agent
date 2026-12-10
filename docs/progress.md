@@ -8,7 +8,7 @@
 
 ## 当前位置
 
-- **第 2 周第 0 步（先做成片）已完成**（#16、#17、#18，2026-12-09 合并）：`python -m pipeline.video runs/<run_id>` 从分镜跑出有声 MP4。2-1 Function Calling（#19）、2-2 Tool Runtime（#20）、内容哈希缓存（#21，12-10 调到 2-4 之前）已完成。2-5 硬超时与取消（#22、#23/#24）已完成。下一步：2-4 工具治理（第 2 周最后一题），之后出第 2 周架构快照。
+- **第 2 周第 0 步（先做成片）已完成**（#16、#17、#18，2026-12-09 合并）：`python -m pipeline.video runs/<run_id>` 从分镜跑出有声 MP4。2-1 Function Calling（#19）、2-2 Tool Runtime（#20）、内容哈希缓存（#21，12-10 调到 2-4 之前）已完成。2-5 硬超时与取消（#22、#23/#24）、2-4 工具治理（#25）已完成。**第 2 周全部完成**，架构快照见 video-agent `docs/architecture/week2.md`。下一步：第 3 周（3-3 中断恢复主线）。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -42,7 +42,7 @@
 | 0c 合成成片 | 已完成 | #18 | `tools/ffmpeg.py` 只收结构化参数、拼 argv、不经 shell、路径限定在运行目录；字幕用 Pillow 画透明 PNG 再 overlay，旁白进不了滤镜语法；每镜时长取 `max(分镜秒数, ffprobe 测的 MP3 时长)` 对齐整帧，按镜渲染 `segments/` 再 concat；ffprobe 验双流和时长（容差 0.3 秒）后才发布 `final.mp4`，`render.json` 记 sha256。`pipeline.video` 一条命令跑完三步 |
 | 2-1 Function Calling | 已完成 | #19 | `tools/definition.py`：`ToolDefinition`（name、description、Input / Output Schema、handler、`to_model_tool()`）、`ExecutionContext`（run_id、run_dir、分镜、各 client，只由 runtime 注入）、`ToolError`（Literal 码 + `retryable` + 参数错误的 `issues` 字段路径和原因，不回显输入）。三个工具 `generate_shot_image(shot, prompt)`、`synthesize_shot_voice(shot, text)`、`render_video()`，Input 不含 run_id 和路径，`extra=forbid` + `strict`；`call_tool` 解析 → 校验 → 执行 → 校验输出，被拒时 handler 执行 0 次，只映射工具已知故障，代码 bug 原样抛出。`retryable` 只对业务限流为真。`pipeline.*` 全部改走 `call_tool`；字幕按实际配音文案出；新产物写入后删 `render.json` |
 | 2-2 Tool Runtime | 已完成 | #20 | 工具契约和 runtime 挪到 `toolkit/`，依赖方向 `pipeline → toolkit → tools`。`ToolRegistry` 按 `(name, version)` 注册；每个 run 固定只读快照并写 `tools.json`（版本 + Input Schema sha256），重开时按原版本加载、指纹不符即拒绝，用 `os.link` 原子发布。`invoke()` 分 prepare（查快照、实时停用开关、validation context 校验镜头范围）/ execute（只调 handler）/ finalize（输出校验）；每次调用无论成败都写 `tool_calls.jsonl`（阶段、状态、错误码、耗时、参数 sha256），先打开日志再执行，意外异常记 `UNEXPECTED_ERROR` 后原样抛出 |
-| 2-4 工具治理 | 未开始 | — | — |
+| 2-4 工具治理 | 已完成 | #25 | 工具标风险 `read` / `local_write` / `paid`；付费调用每 run 上限默认镜头数 × 2，超限返回 `APPROVAL_REQUIRED`，`--paid-call-limit` 提额续跑（已成功镜头命中缓存不花钱、不占额度）；`tool_calls.jsonl` 兼做账本：`flock` 串行，先写占名额并 `fsync` 再调供应商，只有明确未扣费的错误才释放；记录分 `decision`（allow/deny/confirm、`limit_source`、`approved_by`）和 `execution`；按值脱敏 `MINIMAX_API_KEY` / `LLM_API_KEY`（含发给供应商的 prompt）；`retryable` 由 runtime 按风险兜底（付费只有明确限流可重试）；`VIDEO_AGENT_DISABLED_TOOLS` 调用时实时停用 |
 | 2-5 硬超时与取消 | 已完成 | #22、#23（经 #24 合入 main） | ffmpeg / ffprobe 用 `Popen(start_new_session=True)`，超时 `killpg` 整组 + `wait()`，孙进程实测被杀；合成总时限 300 秒，每步取 min(单步上限, 剩余)；失败写 `render.json`（错误码、阶段、镜头、已用秒数），不留半成品；合成超时 `TIMEOUT` 可重试（本地无副作用），付费超时仍不可重试。`runtime/deadline_http.py` 在 httpx transport 层逐块检查绝对截止时间，挡住 DeepSeek 保活空行（对照实测）；CLI `--max-seconds`（默认 180）整次预算，每轮取 min(60 秒, 剩余)，主备共享，耗尽不开新轮、`run.json` 记 `timeout` |
 | 内容哈希缓存 | 已完成 | #21 | `toolkit/cache.py`：key = sha256(规范化的实际请求体 + `cache_version`)，请求体和 key 共用 `image_payload` / `voice_payload`，参数不会漏；不含 run_id，跨 run 复用。项目级 `cache/` 先写素材、再原子写元数据（trace、费用、sha256、配音时长），命中前校验哈希，只缓存成功；命中记 `cached`、本次费用 0、保留原始 trace；`--no-cache` 强制重生成。真跑同一 run 两次，第二次出图和配音费用 0 |
 
@@ -53,7 +53,7 @@
 - [ ] 治理测试：越权参数、多余字段、付费超时，全部断言副作用次数
 - [x] 同一分镜重跑，付费调用次数为 0（#21）
 
-架构快照：第 2 周全部完成后再出 `docs/architecture/week2.md`（jordan 12-09 约定：按阶段出，不按题出）。
+架构快照：`docs/architecture/week2.md` + `week2.svg`（第 2 周完成后出，jordan 12-09 约定：按阶段出，不按题出）。
 
 ## 第 3–7 周
 
@@ -81,7 +81,7 @@
 8. **失败尝试的成本记为未知**（#11）：429、503 这类被拒的请求也记未知，只要有一次重试，每次通过的成本就是 null。可以补一个用已知成本算的下限；有空时拿 DeepSeek 控制台用量对一次账。
 6. **填充率阈值**（#9）：60% 是经验值，有配音后用实际音频时长校准。
 10. **语速上限没校准**（#17、#18）：配音实测约 3 字/秒（第 1 镜 11 字 3.67 秒），分镜校验用 `MAX_NARRATION_RATE = 4.5`，所以模型守规矩配音也必然超时：8 秒分镜成片 9.2～9.9 秒，同一分镜两次配音时长不同。第 1 条「字数不收敛」可能部分源于此。第 4 周用多主题、多次配音实测定常数；严格控时长的办法是上游校准或第 3 周返工那一镜，不在合成时截断或加速。
-11. **工具层遗留**（#16–#23）：显式 transport 后 httpx 不读 `HTTPS_PROXY`（走代理要显式配置），MiniMax 还没接截止时间 transport；两个进程同时冷启动同一缓存 key 会各自付费（第 5 周服务化时按 key 加锁）；停用开关没接配置来源（2-4）；handler 成功后写 `tool_calls.jsonl` 失败会被当成失败；ffmpeg 只有 `subprocess.run(timeout=)`，不杀进程组，合成失败不写失败记录（2-5）；出图下载失败没存 URL（第 3 周恢复时补）；第 1 镜出图几乎空白（第 3 周审片）。
+11. **工具层遗留**（#16–#25）：显式 transport 后 httpx 不读 `HTTPS_PROXY`（走代理要显式配置），MiniMax 还没接截止时间 transport；两个进程同时冷启动同一缓存 key 会各自付费（第 5 周服务化时按 key 加锁）；~~停用开关没接配置来源~~（#25 接环境变量）；付费额度的文件锁持有整个付费调用，并发时排队（第 5 周拆成锁内占名额、锁外调用）；额度只按次数不按金额；handler 成功后写 `tool_calls.jsonl` 失败会被当成失败；~~ffmpeg 不杀进程组、合成失败不写记录~~（#22 已解决）；出图下载失败没存 URL（第 3 周恢复时补）；第 1 镜出图几乎空白（第 3 周审片）。
 9. **事件日志后续**（#12）：transport 层重试和备用切换事件未进日志（第 7 周做网页进度时把回调传进 gateway）；写日志失败目前会让运行失败，日志成为 SSE 数据源前再决定是否降级；末行可能半写，续读方要跳过；`on_round(n, None)` 可拆成开始/结束两个回调。
 7. **编排层位置**（#9）：`runtime/storyboard_run.py` 依赖 `agent`，第 2 周加出图、配音后考虑单独拆一层。
 
