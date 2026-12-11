@@ -4,12 +4,12 @@
 >
 > 计划原文：[learning-plan.md](learning-plan.md)。接手说明：[HANDOFF.md](HANDOFF.md)。代码仓库：[ZhiyuSun/video-agent](https://github.com/ZhiyuSun/video-agent)。下表的 PR 编号默认指 video-agent。
 
-最后更新：2026-12-10
+最后更新：2026-12-11
 
 ## 当前位置
 
 - **第 2 周第 0 步（先做成片）已完成**（#16、#17、#18，2026-12-09 合并）：`python -m pipeline.video runs/<run_id>` 从分镜跑出有声 MP4。2-1 Function Calling（#19）、2-2 Tool Runtime（#20）、内容哈希缓存（#21，12-10 调到 2-4 之前）已完成。2-5 硬超时与取消（#22、#23/#24）、2-4 工具治理（#25）已完成。**第 2 周全部完成**，架构快照见 video-agent `docs/architecture/week2.md`。下一步：第 3 周（3-3 中断恢复主线）。
-- **第 3 周进行中**：3-3 中断恢复（#27）、3-1 审片 → 返工循环 + LoopGuard（#28）、3-2 完成契约 + 看图审片（#29，并入 3-5 的证据绑定）已完成。下一题 3-4 执行边界（之后是扩展题：代码绘制示意图镜头）。
+- **第 3 周进行中**：3-3 中断恢复（#27）、3-1 审片 → 返工循环 + LoopGuard（#28）、3-2 完成契约 + 看图审片（#29，并入 3-5 的证据绑定）已完成，3-4 瘦身版 + 示意图（#30）也已完成，**第 3 周全部完成**，架构快照见 video-agent `docs/architecture/week3.md`。12-11 起改为「质量问题驱动」（见 learning-plan.md），下一步：第 4 周质量冲刺。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -63,10 +63,11 @@
 | 3-3 状态机与 Checkpoint（含 W07 1-6 对照） | 已完成 | #27 | 配音改走 MiniMax 异步接口（`POST /v1/t2a_async_v2` → `GET /v1/query/t2a_async_query_v2` → `GET /v1/files/retrieve_content`，实测下载是 TAR，内含 mp3 和 `.extra` 时长）。`runs/<id>/voice_tasks.json` 每镜任务台账：发请求前原子写 `submitting`，拿到 task_id 立刻写 `submitted`，再轮询；明确被拒记 failed，超时/断网记 unknown。重开时有 task_id 只查不提交（审计理由 `resume_existing_task`，不占付费名额）；停在 submitting 转 unknown，需 `--resubmit-unknown`；Expired 记账后自动补交一次，仍走付费闸门；台账存 payload 和站点哈希防误用。真跑：提交后 Ctrl-C，重开续查同一 task_id，审计只有一次付费提交。W07 1-6 的四种中断位置已逐一对照，不再单独出 3-3B |
 | 3-1 Agent Loop（审片 → 返工 + LoopGuard） | 已完成 | #28 | `python -m pipeline.review runs/<id>`：出图配音后、合成前审内容（事实、旁白画面是否相符、衔接；不审时长，合成按 max(分镜, 实测配音)）。严格 JSON 决策 pass / redo(rewrite_narration 或 rewrite_visual, shot)，不合法、越界、超字数都消耗一轮并只回喂错误位置。返工走工具 runtime（付费闸门、缓存、配音台账照常生效），原分镜不动，成功改动另存 `storyboard.reviewed.json`，`review.json` 逐轮记录，结束后只合成一次。`agent/loop_guard.py` 纯类：最多 4 轮，指纹 `(动作, shot)` 第 3 次在 handler 前拦，停止原因只设一次。review 必改：超时后的配音恢复由代码用原参数先查单，待定镜拒绝新返工（`VOICE_TASK_PENDING`），不靠 prompt 让模型复述原文。真跑：植入的「全靠陀螺效应」被改正；但模型 pass 时画面像汽车，只看文本不够 → 3-2 |
 | 3-2 Planning / 完成契约（并入 3-5 证据绑定） | 已完成 | #29 | 审片附每镜图片（长边 512，base64），`llm_types.Message` 支持块数组；路由用 `LLM_SUPPORTS_VISION` / `LLM_FALLBACK_SUPPORTS_VISION` 声明视觉能力，带图只走声明过的路由，没有就报 config_invalid。pass 要逐镜 `ok:true` 签字并写实际所见；代码收集每镜原图、音频、旁白哈希和实测时长；`verify` 返回缺失项列表，被拒的 pass 回喂并计轮。通过并合成后写 `completion.json`（含成片哈希），合成后再复核一次；`--check` 重算并列出过期项。真跑 deepseek-flash：第 1 轮就指出第 3 镜画的是汽车并重出图；note 能写出分镜里没有的细节（逆光、发白），但第 2 镜 note 说有偏差仍签 ok，第 3 镜部分是推断 |
+| 3-4 Sandbox（瘦身版）+ 扩展题② 模型写代码画示意图 | 已完成 | #30 | 原计划的 ffmpeg 边界在 #22 已覆盖，模型参数里也没有路径，所以改成让模型写 matplotlib 代码画示意图：`python -m pipeline.diagram runs/<id> --shot N`。子进程 `python -I`、全新临时目录、环境变量白名单（只有 `PATH`、`MPLBACKEND`）、20 秒超时杀进程组；只认 `out.png`（lstat 普通文件、大小和像素上限、单帧 PNG），由宿主写入 `images/`；stderr 先脱敏再截断到 2000 字符，回喂修复最多 2 次；工具 `render_shot_diagram`（local_write）。不做 audit hook 和 rlimit（教学级，子进程仍有宿主文件和网络权限）。扩展题①参数化模板跳过。真跑：自行车第 3 镜三格图「右倾 → 前轮右转 → 回正」，看图审片首轮通过 |
 
 ## 第 4–7 周
 
-第 3 周其余题（3-4，3-5 剩余部分已在 #22、#29 覆盖）和第 4–7 周**未开始**，课时和验收见 [learning-plan.md](learning-plan.md)。概要：
+第 3 周已全部完成（3-5 的内容已在 #22、#29 覆盖）。第 4–7 周**未开始**，12-11 起按「质量问题驱动」调整（第 4 周先做质量冲刺），课时和验收见 [learning-plan.md](learning-plan.md)。概要：
 
 | 周 | 主题 | 主要产出 |
 | --- | --- | --- |
@@ -88,10 +89,10 @@
 4. **技术文章素材**：第 1 篇“修复循环为什么不能靠 JSON mode”，素材是 DeepSeek 只有 `json_object`、关思考时 `narration_too_fast` 的收敛数据（#6、#7 PR 描述里有）。
 5. **退避无抖动、无熔断**（#8、#10）：单进程影响不大，第 5 周上线服务或分块并发调用时再加抖动和熔断器（参考 1-7 的 circuit_breaker）。主备都是 DeepSeek 时只能防模型级故障，跨供应商备用到时一并考虑。
 8. **失败尝试的成本记为未知**（#11）：429、503 这类被拒的请求也记未知，只要有一次重试，每次通过的成本就是 null。可以补一个用已知成本算的下限；有空时拿 DeepSeek 控制台用量对一次账。
-12. **中断恢复遗留**（#27）：远端明确返回 failed 后，同一段旁白没有 CLI 重提入口（只能改旁白或删台账）；`write_atomic` 只 rename 不 fsync，防进程被杀够用，防断电不够；MiniMax 异步接口没有幂等键，所以 unknown 只能人工确认。LoopGuard 轮数只按单次运行计，续跑会重新给 4 轮（付费额度是持久的，成本有上限）；签字 note 写了偏差却仍 ok:true，没有拦（#29）。
+12. **中断恢复遗留**（#27）：远端明确返回 failed 后，同一段旁白没有 CLI 重提入口（只能改旁白或删台账）；`write_atomic` 只 rename 不 fsync，防进程被杀够用，防断电不够；MiniMax 异步接口没有幂等键，所以 unknown 只能人工确认。LoopGuard 轮数只按单次运行计，续跑会重新给 4 轮（付费额度是持久的，成本有上限）；签字 note 写了偏差却仍 ok:true，没有拦（#29）。示意图镜头之后若被审片 rewrite_visual，会调 AI 出图覆盖示意图（#30）。
 6. **填充率阈值**（#9）：60% 是经验值，有配音后用实际音频时长校准。
 10. **语速上限没校准**（#17、#18）：配音实测约 3 字/秒（第 1 镜 11 字 3.67 秒），分镜校验用 `MAX_NARRATION_RATE = 4.5`，所以模型守规矩配音也必然超时：8 秒分镜成片 9.2～9.9 秒，同一分镜两次配音时长不同。第 1 条「字数不收敛」可能部分源于此。第 4 周用多主题、多次配音实测定常数；严格控时长的办法是上游校准或第 3 周返工那一镜，不在合成时截断或加速。
-11. **工具层遗留**（#16–#25）：显式 transport 后 httpx 不读 `HTTPS_PROXY`（走代理要显式配置），MiniMax 还没接截止时间 transport；两个进程同时冷启动同一缓存 key 会各自付费（第 5 周服务化时按 key 加锁）；~~停用开关没接配置来源~~（#25 接环境变量）；付费额度的文件锁持有整个付费调用，并发时排队（第 5 周拆成锁内占名额、锁外调用）；额度只按次数不按金额；handler 成功后写 `tool_calls.jsonl` 失败会被当成失败；~~ffmpeg 不杀进程组、合成失败不写记录~~（#22 已解决）；出图下载失败没存 URL（第 3 周有空再补）；第 1 镜出图几乎空白（第 3 周审片）。
+11. **工具层遗留**（#16–#25）：显式 transport 后 httpx 不读 `HTTPS_PROXY`（走代理要显式配置），MiniMax 还没接截止时间 transport；两个进程同时冷启动同一缓存 key 会各自付费（第 5 周服务化时按 key 加锁）；~~停用开关没接配置来源~~（#25 接环境变量）；付费额度的文件锁持有整个付费调用，并发时排队（第 5 周拆成锁内占名额、锁外调用）；额度只按次数不按金额；handler 成功后写 `tool_calls.jsonl` 失败会被当成失败；~~ffmpeg 不杀进程组、合成失败不写记录~~（#22 已解决）；出图下载失败没存 URL（第 3 周有空再补）；~~第 1 镜出图几乎空白~~（#29 看图审片可以发现）。
 9. **事件日志后续**（#12）：transport 层重试和备用切换事件未进日志（第 7 周做网页进度时把回调传进 gateway）；写日志失败目前会让运行失败，日志成为 SSE 数据源前再决定是否降级；末行可能半写，续读方要跳过；`on_round(n, None)` 可拆成开始/结束两个回调。
 7. **编排层位置**（#9）：`runtime/storyboard_run.py` 依赖 `agent`，第 2 周加出图、配音后考虑单独拆一层。
 
