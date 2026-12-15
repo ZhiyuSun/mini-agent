@@ -13,6 +13,7 @@
 - **第 4 周已完成（12-12）**：主题「冰为什么浮在水上」，① 导演层（#32）、② 原理镜走示意图（#33、#34）、③ 包装（#35）、BGM 与响度（#36，经 #38 合回 main）都已完成，50 秒面试 demo 已出，架构快照见 video-agent `docs/architecture/week4.md`（#39）。对照 Claude Code 视频 skill 后，jordan 决定跳过 ④ 成片评分、直接转第 5 周切片 Agent（见 learning-plan.md「2026-12-12 调整」）。
 - **第 5 周进行中（切片 Agent）**：仓库定为 video-agent（12-12 jordan 确认）。5-0 ASR 转写（#40）、5-1 分块 + 候选高光（#41）、5-2 审片 + 切片（#42）、5-3 定向切片 / 4-4 RAG（#43）、5-4 长期记忆 / 4-3（#44）已完成，**第 5 周全部完成**，架构快照见 video-agent `docs/architecture/week5.md`（#45）。下一步：第 6 周切片评测（2–3 段视频人工标注、时间 IoU、precision / recall）。
 - **第 6 周已完成（切片评测 → 上线试用 + 可观测）**：评测集改为 Claude 银标、不做人工抽查（12-14 jordan 决定），结论一律写「与 Claude 标注的一致率」。主评测集是一段约 20 分钟、有开场寒暄和求赞等水分的第三方视频（8 段高光 + 3 个水分区，素材和标注只在本地）。6-1 评测基线（#46）已完成：审片前后 P 都是 2/5、R 2/8（上限 5/8），各有 1 条整条落在开场水分区。6-2 审片检查清单（#47）修掉水分问题后评测到此为止；子 Agent 评估后不做；6-3 切片服务 + 网页（#48）已部署到腾讯云香港，待朋友试用。6-4 本地 Trace（#49）定位到分块重叠不够并修复，**第 6 周全部完成**，架构快照见 video-agent `docs/architecture/week6.md`（#50）。下一步：第 7 周（生产化 6-6、切片 Skill 5-3，以及朋友试用反馈）。
+- **第 7 周进行中**：7-1 Docker 一键启动（#51）已完成，两个场景共用一个镜像。下一步：7-2 主题成片进网页 + SSE 进度。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -101,6 +102,13 @@
 | 6-3 切片服务 + 最小网页 | 已完成 | #48 | `uvicorn service.app:app`：`POST /runs` 准入（邀请码、本人内容声明、1 GB、ffprobe 30 分钟、`-format_whitelist` 限容器）通过后才用 SQLite 原子扣当日配额（每码 3 次），返回 202 + run_id；单 worker 串行跑转写→高光→审片切片，阶段写 `status.json`，重启把未完成任务标 failed；`static/index.html` 原生 fetch 每 3 秒轮询，video 标签播放、支持 Range。已部署到腾讯云香港轻量服务器（4 核 8 GB，免备案，systemd + cron 清 7 天前任务），本机与云上效果一致，待朋友试用反馈 |
 | 6-4 可观测性（课程 6-3 瘦身） | 已完成 | #49 | 本地 Trace：`runtime/trace.py` 的 `span()` 用 ContextVar 传父子关系，异常记 error 原样抛；`call_traced` 记模型、token、费用、重试，完整输入输出两层脱敏另存 `trace/<span_id>.json`；`python -m tools.trace_view runs/<id>` 打印树。不接 Langfuse 云（朋友视频字幕不外发，自托管太重）。定位：基线切歪的片子话题跨在块边界、12 句重叠约 25 秒，两块都看不完整 → 改为按秒重叠 ≥ 高光最长时长 90 秒，第 2 块完整覆盖该话题 |
 | 第 6 周收尾 | 已完成 | #50 | 架构快照 `docs/architecture/week6.md` + `week6.svg` |
+
+## 第 7 周：生产化（6-6、5-3）
+
+| 步骤 | 状态 | PR | 产出 |
+| --- | --- | --- | --- |
+| 7-1 Docker 一键启动（6-6 前半） | 已完成 | #51 | `Dockerfile`（python:3.12-slim + ffmpeg + Noto CJK，先装依赖再复制代码，exec 形式单进程 uvicorn，可选 `PIP_INDEX_URL`）、`.dockerignore`（排除 .env、runs、cache、memory/channels）、`docker-compose.yml`（env_file、`127.0.0.1:8763`、unless-stopped，挂载 runs/cache/memory/channels）、`.env.example`、README「一键启动」。主题成片用同一镜像 `docker compose run --rm app python cli.py …` + `pipeline.video`。腾讯云从 systemd 切到 compose，Nginx 转发不变 |
+| 7-2 主题成片进网页 + SSE 进度 | 未开始 | — | 做前读 W07 1-1（断连、取消、终态的区别） |
 
 ## 第 4–7 周
 
