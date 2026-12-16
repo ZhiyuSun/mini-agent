@@ -13,7 +13,7 @@
 - **第 4 周已完成（12-12）**：主题「冰为什么浮在水上」，① 导演层（#32）、② 原理镜走示意图（#33、#34）、③ 包装（#35）、BGM 与响度（#36，经 #38 合回 main）都已完成，50 秒面试 demo 已出，架构快照见 video-agent `docs/architecture/week4.md`（#39）。对照 Claude Code 视频 skill 后，jordan 决定跳过 ④ 成片评分、直接转第 5 周切片 Agent（见 learning-plan.md「2026-12-12 调整」）。
 - **第 5 周进行中（切片 Agent）**：仓库定为 video-agent（12-12 jordan 确认）。5-0 ASR 转写（#40）、5-1 分块 + 候选高光（#41）、5-2 审片 + 切片（#42）、5-3 定向切片 / 4-4 RAG（#43）、5-4 长期记忆 / 4-3（#44）已完成，**第 5 周全部完成**，架构快照见 video-agent `docs/architecture/week5.md`（#45）。下一步：第 6 周切片评测（2–3 段视频人工标注、时间 IoU、precision / recall）。
 - **第 6 周已完成（切片评测 → 上线试用 + 可观测）**：评测集改为 Claude 银标、不做人工抽查（12-14 jordan 决定），结论一律写「与 Claude 标注的一致率」。主评测集是一段约 20 分钟、有开场寒暄和求赞等水分的第三方视频（8 段高光 + 3 个水分区，素材和标注只在本地）。6-1 评测基线（#46）已完成：审片前后 P 都是 2/5、R 2/8（上限 5/8），各有 1 条整条落在开场水分区。6-2 审片检查清单（#47）修掉水分问题后评测到此为止；子 Agent 评估后不做；6-3 切片服务 + 网页（#48）已部署到腾讯云香港，待朋友试用。6-4 本地 Trace（#49）定位到分块重叠不够并修复，**第 6 周全部完成**，架构快照见 video-agent `docs/architecture/week6.md`（#50）。下一步：第 7 周（生产化 6-6、切片 Skill 5-3，以及朋友试用反馈）。
-- **第 7 周进行中**：7-1 Docker 一键启动（#51）、7-2 两场景网页 + SSE + 取消（#52）已完成。下一步：5-3 切片 Skill。
+- **第 7 周进行中**：7-1 Docker 一键启动（#51）、7-2 两场景网页 + SSE + 取消（#52）、7-3 切片 Skill（#53）已完成。下一步：第 7 周收尾（架构快照、README 演示与使用数据、第 2 篇文章）。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -109,6 +109,7 @@
 | --- | --- | --- | --- |
 | 7-1 Docker 一键启动（6-6 前半） | 已完成 | #51 | `Dockerfile`（python:3.12-slim + ffmpeg + Noto CJK，先装依赖再复制代码，exec 形式单进程 uvicorn，可选 `PIP_INDEX_URL`）、`.dockerignore`（排除 .env、runs、cache、memory/channels）、`docker-compose.yml`（env_file、`127.0.0.1:8763`、unless-stopped，挂载 runs/cache/memory/channels）、`.env.example`、README「一键启动」。主题成片用同一镜像 `docker compose run --rm app python cli.py …` + `pipeline.video`。腾讯云从 systemd 切到 compose，Nginx 转发不变 |
 | 7-2 主题成片进网页 + SSE 进度 + 取消 | 已完成 | #52 | `POST /videos`（主题 1–200 字、15–60 秒、最多 8 镜，共用邀请码配额和串行 worker，缺 MiniMax 返回 503 不扣次数）；`pipeline.video` 抽出 `generate_video` 供 CLI 和服务共用。阶段先写 `status.json` 再追加 `progress.jsonl`（seq），`GET /runs/{id}/events` 用 `fastapi.sse.EventSourceResponse`，id=seq、按 `Last-Event-ID` 补发、读到终态结束；前端 EventSource 替换轮询。`POST /runs/{id}/cancel` 只认提交者邀请码，排队直接 cancelled，运行中阶段边界协作取消、保留部分产物。读了 W07 1-1（断连≠取消≠终态，推送与记录分离）。云上真实花店主题成片 50.3 秒，配音阶段取消 0.5 秒生效 |
+| 7-3 切片 Skill（课程 5-3） | 已完成 | #53 | `skills/monologue-highlights`、`skills/livestream-highlights` 两份 Agent Skills 规范的 `SKILL.md`（name 与目录一致、description ≤1024）；`skills/loader.py` 只解析 frontmatter 出目录、启动时校验；分块前一次结构化选择（目录 + 开头 3 分钟字幕，名字不在目录回喂重来），宿主加载选中正文注入各块 system；`v4.j2` 只留格式、ID 规则和不可信分隔区。Trace `skill.select`（候选/选中/理由）、`skill.load`（路径/字节/sha256），`highlights.json.skill` 记名称和 sha256。虚构字幕验收：口播→monologue（与 v3 起止一致），对谈→livestream（保留问答） |
 
 ## 第 4–7 周
 
