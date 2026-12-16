@@ -65,7 +65,7 @@
 - 评测：先 3 题 × 2–3 次，再扩到 10 题 × 3 次，报告 pass@k 和 pass^k；程序检查 → 模型评审 → 人工复核。
 - MiniMax 国际站 `api.minimax.io`，国内站 `api.minimaxi.com`，key 和 host 要匹配区域。
 
-**第 5 周起：长视频切片 Agent（第 5、6 周已完成，第 7 周进行中）**
+**第 5 周起：长视频切片 Agent（第 5–7 周已完成）**
 
 - 已落地：5-1 分块 + 候选高光（#41，`agent/validated_generation.py` 通用修复循环）、5-2 审片 + 切片（#42，先审字幕后渲染）。5-3 定向切片（#43，BM25 + bge 向量 + RRF，不用向量库）。5-4 频道长期记忆（#44，类型化偏好，proposed 需 approve，代码强制校验）。第 5 周架构快照 video-agent `docs/architecture/week5.md`。
 - ASR 已落地（#40）：本地 faster-whisper，`clip_cli.py` 产出句级 `transcript.json`，按音频哈希缓存、逐句 checkpoint 续跑。后续步骤以句 id 和起止秒为坐标。
