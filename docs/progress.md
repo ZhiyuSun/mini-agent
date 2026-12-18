@@ -14,6 +14,7 @@
 - **第 5 周进行中（切片 Agent）**：仓库定为 video-agent（12-12 jordan 确认）。5-0 ASR 转写（#40）、5-1 分块 + 候选高光（#41）、5-2 审片 + 切片（#42）、5-3 定向切片 / 4-4 RAG（#43）、5-4 长期记忆 / 4-3（#44）已完成，**第 5 周全部完成**，架构快照见 video-agent `docs/architecture/week5.md`（#45）。下一步：第 6 周切片评测（2–3 段视频人工标注、时间 IoU、precision / recall）。
 - **第 6 周已完成（切片评测 → 上线试用 + 可观测）**：评测集改为 Claude 银标、不做人工抽查（12-14 jordan 决定），结论一律写「与 Claude 标注的一致率」。主评测集是一段约 20 分钟、有开场寒暄和求赞等水分的第三方视频（8 段高光 + 3 个水分区，素材和标注只在本地）。6-1 评测基线（#46）已完成：审片前后 P 都是 2/5、R 2/8（上限 5/8），各有 1 条整条落在开场水分区。6-2 审片检查清单（#47）修掉水分问题后评测到此为止；子 Agent 评估后不做；6-3 切片服务 + 网页（#48）已部署到腾讯云香港，待朋友试用。6-4 本地 Trace（#49）定位到分块重叠不够并修复，**第 6 周全部完成**，架构快照见 video-agent `docs/architecture/week6.md`（#50）。下一步：第 7 周（生产化 6-6、切片 Skill 5-3，以及朋友试用反馈）。
 - **第 7 周已完成**：7-1 Docker 一键启动（#51）、7-2 两场景网页 + SSE + 取消（#52）、7-3 切片 Skill（#53）已完成。第 7 周架构快照见 video-agent `docs/architecture/week7.md`（#54）。演示视频和使用数据跳过，第 2 篇文章往后放。
+- **第 8 周进行中（代码渲染知识讲解视频）**：12-17 jordan 决定 video-agent 转向「代码渲染知识讲解视频」，参考 AzenYes/leaderai-media-toolkit 的 lead-knowledge-animation（MIT，注明出处），旧出图链路留作备选渲染器。共 4 题：① 渲染底座（#55）、② 模型写 render(t)（#56）已完成；下一步 ③ 审片包 + 多维打分 + 返工，④ 收尾。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -111,6 +112,13 @@
 | 7-2 主题成片进网页 + SSE 进度 + 取消 | 已完成 | #52 | `POST /videos`（主题 1–200 字、15–60 秒、最多 8 镜，共用邀请码配额和串行 worker，缺 MiniMax 返回 503 不扣次数）；`pipeline.video` 抽出 `generate_video` 供 CLI 和服务共用。阶段先写 `status.json` 再追加 `progress.jsonl`（seq），`GET /runs/{id}/events` 用 `fastapi.sse.EventSourceResponse`，id=seq、按 `Last-Event-ID` 补发、读到终态结束；前端 EventSource 替换轮询。`POST /runs/{id}/cancel` 只认提交者邀请码，排队直接 cancelled，运行中阶段边界协作取消、保留部分产物。读了 W07 1-1（断连≠取消≠终态，推送与记录分离）。云上真实花店主题成片 50.3 秒，配音阶段取消 0.5 秒生效 |
 | 7-3 切片 Skill（课程 5-3） | 已完成 | #53 | `skills/monologue-highlights`、`skills/livestream-highlights` 两份 Agent Skills 规范的 `SKILL.md`（name 与目录一致、description ≤1024）；`skills/loader.py` 只解析 frontmatter 出目录、启动时校验；分块前一次结构化选择（目录 + 开头 3 分钟字幕，名字不在目录回喂重来），宿主加载选中正文注入各块 system；`v4.j2` 只留格式、ID 规则和不可信分隔区。Trace `skill.select`（候选/选中/理由）、`skill.load`（路径/字节/sha256），`highlights.json.skill` 记名称和 sha256。虚构字幕验收：口播→monologue（与 v3 起止一致），对谈→livestream（保留问答） |
 | 第 7 周收尾 | 已完成 | #54 | 架构快照 `docs/architecture/week7.md` + `week7.svg`。README 演示视频和真实使用数据跳过（12-16 jordan 决定：没有足够试用者）；第 2 篇文章往后放 |
+
+## 第 8 周：代码渲染知识讲解视频
+
+| 步骤 | 状态 | PR | 产出 |
+| --- | --- | --- | --- |
+| ① 渲染底座 render(t) | 已完成 | #55 | `render/scene.html` 冻结 theme（CSS 变量注入）+ 纯函数 `render(t)` 算状态、`paint` 写 DOM；`python -m render.preview` 用 Playwright 按 30 fps 逐帧截图，复用合成层出带配音字幕的 MP4（帧序列时长容差 0.05 秒）。确定性：渲到末帧后跳回 t=3 秒逐像素比对，`--disable-partial-raster` 绕开增量栅格化 |
+| ② 模型写 render(t) | 已完成 | #56 | `skills/knowledge-animation/SKILL.md`（逐句分镜表、信息预算、时间轴规则、工程契约、固定配色字体；loader 加 `metadata.workflow` 与高光 Skill 隔离）。`render/timeline.py` 由句级配音时间戳生成 `timeline.json`，注入冻结的全局 `L`。两步生成：分镜 JSON（`generate_validated`）→ `render(t)` 函数体。执行：离线 Chromium（CSP `connect-src 'none'`、`offline`、拦截所有请求、浏览器沙箱、环境只留 PATH），代码跑在 Worker 里、单帧 2 秒超时；输出 SVG 走元素/属性/颜色白名单和每帧文字预算；静态禁用 API；每 0.5 秒冷跳/热跳逐像素一致、死画面拒绝。失败原因脱敏后连同上一版代码回喂，最多修 2 次。Trace：skill.load、storyboard、code_generation、每轮 validate（phase/reason）。DeepSeek Flash 冰主题前 4 句第 3 轮通过，674 帧 22.47 秒 |
 
 ## 第 4–7 周
 
