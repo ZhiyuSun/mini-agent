@@ -14,7 +14,7 @@
 - **第 5 周进行中（切片 Agent）**：仓库定为 video-agent（12-12 jordan 确认）。5-0 ASR 转写（#40）、5-1 分块 + 候选高光（#41）、5-2 审片 + 切片（#42）、5-3 定向切片 / 4-4 RAG（#43）、5-4 长期记忆 / 4-3（#44）已完成，**第 5 周全部完成**，架构快照见 video-agent `docs/architecture/week5.md`（#45）。下一步：第 6 周切片评测（2–3 段视频人工标注、时间 IoU、precision / recall）。
 - **第 6 周已完成（切片评测 → 上线试用 + 可观测）**：评测集改为 Claude 银标、不做人工抽查（12-14 jordan 决定），结论一律写「与 Claude 标注的一致率」。主评测集是一段约 20 分钟、有开场寒暄和求赞等水分的第三方视频（8 段高光 + 3 个水分区，素材和标注只在本地）。6-1 评测基线（#46）已完成：审片前后 P 都是 2/5、R 2/8（上限 5/8），各有 1 条整条落在开场水分区。6-2 审片检查清单（#47）修掉水分问题后评测到此为止；子 Agent 评估后不做；6-3 切片服务 + 网页（#48）已部署到腾讯云香港，待朋友试用。6-4 本地 Trace（#49）定位到分块重叠不够并修复，**第 6 周全部完成**，架构快照见 video-agent `docs/architecture/week6.md`（#50）。下一步：第 7 周（生产化 6-6、切片 Skill 5-3，以及朋友试用反馈）。
 - **第 7 周已完成**：7-1 Docker 一键启动（#51）、7-2 两场景网页 + SSE + 取消（#52）、7-3 切片 Skill（#53）已完成。第 7 周架构快照见 video-agent `docs/architecture/week7.md`（#54）。演示视频和使用数据跳过，第 2 篇文章往后放。
-- **第 8 周进行中（代码渲染知识讲解视频）**：12-17 jordan 决定 video-agent 转向「代码渲染知识讲解视频」，参考 AzenYes/leaderai-media-toolkit 的 lead-knowledge-animation（MIT，注明出处），旧出图链路留作备选渲染器。共 4 题：① 渲染底座（#55）、② 模型写 render(t)（#56）、③ 独立审片 + 返工（#57）已完成；下一步 ④ 收尾（架构快照、README 成片）。
+- **第 8 周已完成（代码渲染知识讲解视频）**：12-17 jordan 决定 video-agent 转向「代码渲染知识讲解视频」，参考 AzenYes/leaderai-media-toolkit 的 lead-knowledge-animation（MIT，已在 README 注明出处），旧出图链路留作备选渲染器。① 渲染底座（#55）、② 模型写 render(t)（#56）、③ 独立审片 + 返工（#57）、④ 收尾（#58）全部完成，架构快照见 video-agent `docs/architecture/week8.md`。
 - 第 1 周已全部完成。
 
 ## 第 1 周：模型调用层
@@ -120,6 +120,7 @@
 | ① 渲染底座 render(t) | 已完成 | #55 | `render/scene.html` 冻结 theme（CSS 变量注入）+ 纯函数 `render(t)` 算状态、`paint` 写 DOM；`python -m render.preview` 用 Playwright 按 30 fps 逐帧截图，复用合成层出带配音字幕的 MP4（帧序列时长容差 0.05 秒）。确定性：渲到末帧后跳回 t=3 秒逐像素比对，`--disable-partial-raster` 绕开增量栅格化 |
 | ② 模型写 render(t) | 已完成 | #56 | `skills/knowledge-animation/SKILL.md`（逐句分镜表、信息预算、时间轴规则、工程契约、固定配色字体；loader 加 `metadata.workflow` 与高光 Skill 隔离）。`render/timeline.py` 由句级配音时间戳生成 `timeline.json`，注入冻结的全局 `L`。两步生成：分镜 JSON（`generate_validated`）→ `render(t)` 函数体。执行：离线 Chromium（CSP `connect-src 'none'`、`offline`、拦截所有请求、浏览器沙箱、环境只留 PATH），代码跑在 Worker 里、单帧 2 秒超时；输出 SVG 走元素/属性/颜色白名单和每帧文字预算；静态禁用 API；每 0.5 秒冷跳/热跳逐像素一致、死画面拒绝。失败原因脱敏后连同上一版代码回喂，最多修 2 次。Trace：skill.load、storyboard、code_generation、每轮 validate（phase/reason）。DeepSeek Flash 冰主题前 4 句第 3 轮通过，674 帧 22.47 秒 |
 | ③ 独立看图审片 + 返工 | 已完成 | #57 | `render/review_pack.py` 直接用通过校验的 `render(t)` 取帧：每句 0.5 秒联系表（每格标时间）+ 每个句子交界 ±0.6 秒、0.1 秒一格转场条。`render/review.py` 独立审片调用（独立网关 `animation_review`，可配 `LLM_ANIMATION_REVIEW_MODEL`）：只给时间轴、分镜、图片，不给代码和上轮分数；4 项 1–10 分（accuracy/clarity/motion/transitions），≤3 条问题须有句 ID、时间（限该句 ±0.6 秒）、区域、改法，校验失败回喂。任一项 <7 带问题和上一版代码返工，新代码重过题 2 校验，最多 3 轮；不达标选总分最高版出片，`animation-review.json` 记每轮分数、问题、代码 sha256 和停止原因。Trace：animation.review_pack/review/rework。真跑三轮 26→28→27，选第 2 版；问题具体可查，但第 4 句晶格中心多余的点未被识别，返工不单调（旧问题会复发） |
+| ④ 收尾 | 已完成 | #58 | 架构快照 `docs/architecture/week8.md` + `week8.svg`（模型写的 / 宿主强制的 / 沙箱执行的三层边界，已知局限）；README 开头新增代码动画一节：预览 GIF、成片与审片记录链接、和直接用 skill 的区别、MIT 出处。阶段总结笔记 `interview-week8-summary.md` |
 
 ## 第 4–7 周
 
